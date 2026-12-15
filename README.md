@@ -18,7 +18,15 @@ Canteen and event sign-ups are both resolved automatically every run — the can
 
 ## Durability
 
-`run()` only overwrites `PropertiesService` on full success. If SignUpGenius is down or the key expires, the trigger just fails silently (logged) and `doGet()` keeps serving the last good payload indefinitely — never overwrite good data with a failed run.
+`run()` only overwrites `PropertiesService` on full success. If SignUpGenius is down, the run is reported as failed and `doGet()` keeps serving the last good payload indefinitely (a rejected key switches to keyless mode, below) — never overwrite good data with a failed run.
+
+## Keyless mode (key rejected or subscription lapsed)
+
+If the key API can't list sign-ups, `run()` rebuilds the list from the links it already knows and reads titles, dates, images and counts from the public endpoint (`Fallback.js`). The dashboard stays current; each run is still reported as failed, as a reminder (set the trigger's failure notification to daily).
+
+- New sign-ups are **not** discovered: paste their links into the `EXTRA_SIGNUP_URLS` Script Property.
+- The nightly email does not work without the key (names only come from the key API). Delete its trigger until the key works again, then run `setupNotifyTrigger`.
+- It switches back to fully automatic by itself once the key works.
 
 ## Setup
 
@@ -28,6 +36,7 @@ Canteen and event sign-ups are both resolved automatically every run — the can
    - `SUG_API_KEY` (required)
    - `CANTEEN_TITLE_PREFIX` (optional, default `"Canteen Volunteer"`)
    - `CANTEEN_DAYS_AHEAD` (optional, default 14) — calendar days of canteen shown on the dashboard (about 10 weekdays)
+   - `EXTRA_SIGNUP_URLS` (optional, keyless mode only — see above)
    - `NOTIFY_EMAILS` (comma-separated, for `sendCanteenSummary`)
    - `NOTIFY_DAYS_AHEAD` (optional, default 7)
 4. Run `setupTrigger` once manually from the editor (installs the hourly trigger).

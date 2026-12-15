@@ -7,8 +7,8 @@ function urlKeyFromSignupUrl(signupUrl) {
   return m ? m[1] : null;
 }
 
-/** Throws on network/HTTP failure; callers decide the fallback. */
-function fetchRawSlots(urlKey) {
+/** Whole response body. Throws on network/HTTP failure; callers decide the fallback. */
+function fetchRawSignup(urlKey) {
   var res = UrlFetchApp.fetch(PUBLIC_ENDPOINT, {
     method: "post",
     contentType: "application/json",
@@ -21,8 +21,35 @@ function fetchRawSlots(urlKey) {
     throw new Error("getSignupInfo failed: HTTP " + code);
   }
 
-  var body = JSON.parse(res.getContentText());
-  return (body.DATA && body.DATA.slots) || {};
+  return JSON.parse(res.getContentText());
+}
+
+function fetchRawSlots(urlKey) {
+  var body = fetchRawSignup(urlKey);
+  return normalizeSlots((body.DATA && body.DATA.slots) || {});
+}
+
+/**
+ * The endpoint has two layouts. Most sign-ups: one entry per date,
+ * { slotid, starttime, items: [{item, qty, qtyTaken}] }. Some: one entry per
+ * item, { item, qty, dates: [{starttime, slotid, qtyTaken}] }. Returns the
+ * first form for both, merging items that fall on the same date.
+ */
+function normalizeSlots(slots) {
+  var out = {};
+  for (var key in slots) {
+    var slot = slots[key];
+    if (slot.items) {
+      out[key] = slot;
+      continue;
+    }
+    (slot.dates || []).forEach(function (d) {
+      var day = "date " + (parseSugPublicDate(d.starttime) || d.starttime);
+      if (!out[day]) out[day] = { slotid: d.slotid, starttime: d.starttime, items: [] };
+      out[day].items.push({ item: slot.item, slotitemid: d.slotitemid, qty: slot.qty, qtyTaken: d.qtyTaken });
+    });
+  }
+  return out;
 }
 
 /**

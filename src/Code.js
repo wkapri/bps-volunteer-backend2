@@ -17,6 +17,7 @@
  *   SUG_API_KEY          required
  *   CANTEEN_TITLE_PREFIX optional, default "Canteen Volunteer"
  *   CANTEEN_DAYS_AHEAD   optional, default 14 — calendar days of canteen shown on the dashboard
+ *   EXTRA_SIGNUP_URLS    optional, keyless mode only — links of sign-ups created since the key stopped working
  */
 
 var DATA_PROPERTY_KEY = "VOLUNTEER_DATA_JSON";
@@ -30,10 +31,23 @@ function run() {
   var titlePrefix = props.getProperty("CANTEEN_TITLE_PREFIX");
   var daysAhead = Number(props.getProperty("CANTEEN_DAYS_AHEAD")) || 14;
 
-  var signups = sugCreatedActive(userKey);
+  var signups;
+  var keyError = null;
+  try {
+    signups = sugCreatedActive(userKey);
+  } catch (err) {
+    keyError = err.message;
+    console.error("Key API unavailable, using public data: " + keyError);
+    signups = publicSignups(knownSignupUrls(props));
+    if (signups.length === 0) throw new Error(keyError + " — and no sign-up could be read publicly; keeping the last data.");
+  }
+  if (!keyError) {
+    props.setProperty(KNOWN_URLS_PROPERTY, JSON.stringify(signups.map(function (s) { return s.signupurl; })));
+  }
   var canteenResult = buildCanteen(userKey, signups, titlePrefix, daysAhead);
   var eventsResult = buildEvents(userKey, signups, titlePrefix);
   var warnings = canteenResult.warnings.concat(eventsResult.warnings);
+  if (keyError) warnings.push("keyless mode: " + keyError);
 
   var data = {
     generatedAt: sydneyNowIso(),
@@ -58,6 +72,7 @@ function run() {
   // Partial failures: the good data above is already published, but don't let the run look clean —
   // throwing marks it Failed in Executions and fires the trigger's failure notification.
   var problems = [];
+  if (keyError) problems.push("key API unavailable (" + keyError + "), published from public data; new sign-ups need EXTRA_SIGNUP_URLS");
   if (canteenResult.endpointError) problems.push("canteen public endpoint failed (" + canteenResult.endpointError + "), fell back to key API");
   if (eventsResult.failureCount > 0) problems.push(eventsResult.failureCount + " event(s) skipped: " + eventsResult.warnings.join("; "));
   if (problems.length > 0) throw new Error("Published with problems — " + problems.join(" | "));
